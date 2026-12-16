@@ -58,12 +58,12 @@ const CMC_CSS = `
     --ink: #f1ecff; --mut: #a79fd0; --line: rgba(255,255,255,.14);
     --pink: #ff3d8b; --teal: #22d3c5; --gold: #ffd166;
     --card: rgba(255,255,255,.06);
-    --bs: 340px;
+    --bs: 400px;
     font-family: "Trebuchet MS", "Segoe UI", system-ui, sans-serif;
     font-size: 14px; color: var(--ink);
   }
-  .root.s { --bs: 280px; }
-  .root.l { --bs: 420px; }
+  .root.s { --bs: 320px; }
+  .root.l { --bs: 480px; }
 
   button, input, select { font-family: inherit; font-size: 13px; color: var(--ink); }
 
@@ -494,7 +494,7 @@ function renderOpeningTab() {
   }
 
   const o = list[opIdx];
-  opPly = o.sans.length;
+  opPly = Math.min(12, o.sans.length); // start at move 6
 
   box.innerHTML =
     '<div class="row"><span class="sub">Recommended for you as</span>' +
