@@ -449,7 +449,8 @@ let opPly = 0;
 let opDeck = [];
 let opTimer = null;
 let opLimit = 14; // the reel pauses here; "More" continues to the end
-const OP_REEL_MS = 1000;
+const OP_SPEEDS = [["Slow", 1100], ["Normal", 700], ["Fast", 400], ["Turbo", 200]];
+let opSpeed = Number(cmcLoad("opSpeed", 400)) || 400; // ms per move (default: Fast)
 const OP_START_PLY = 10; // the preview starts after move 5
 
 function opList() {
@@ -491,7 +492,7 @@ function opReelStart(fromStart) {
     opPly++;
     drawOpening();
     if (opPly >= opLimit) opStop();
-  }, OP_REEL_MS);
+  }, opSpeed);
   const b = cmcById("cmc-replay");
   if (b) b.textContent = opReelLabel();
 }
@@ -635,6 +636,10 @@ function renderOpeningTab() {
     '<button type="button" class="nav" data-act="op-next" title="Forward one move">▶</button>' +
     '<button type="button" class="nav" data-act="op-last" title="Last move">⏭</button></div>' +
     '<div id="cmc-opmoves"' + (opMovesOpen ? "" : ' class="hidden"') + "></div>" +
+    '<div class="row"><span class="sub">Reel speed</span><div class="seg" id="cmc-speed">' +
+    OP_SPEEDS.map(function (sp) {
+      return '<button type="button" data-act="op-speed" data-ms="' + sp[1] + '" class="' + (opSpeed === sp[1] ? "on" : "") + '">' + sp[0] + "</button>";
+    }).join("") + "</div></div>" +
     '<div class="botrow"><button class="btn small" type="button" id="cmc-movesbtn" data-act="op-moves">' + (opMovesOpen ? "▴ Moves" : "▾ Moves") + "</button>" +
     '<button class="btn small" type="button" id="cmc-replay" data-act="op-reel">▶ Replay</button>' +
     '<button class="btn primary" type="button" data-act="op-other">' + (opKind === "gambit" ? "🎲 Another gambit" : "🎲 Another opening") + "</button></div>";
@@ -1353,6 +1358,16 @@ coach.addEventListener("click", function (event) {
 
   if (act === "theme" || act.indexOf("look-") === 0) {
     lookAction(act, el);
+    return;
+  }
+
+  if (act === "op-speed") {
+    opSpeed = Number(el.getAttribute("data-ms")) || 400;
+    cmcSave("opSpeed", opSpeed);
+    Array.prototype.forEach.call(cmcById("cmc-speed").children, function (b) {
+      b.classList.toggle("on", b === el);
+    });
+    if (opTimer) opReelStart(false); // keep playing from here at the new speed
     return;
   }
 
