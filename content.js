@@ -91,7 +91,8 @@ const CMC_CSS = `
     cursor: pointer; box-shadow: 0 0 14px var(--glow), 0 3px 0 var(--bg2);
   }
   .launcher:hover { filter: brightness(1.12); }
-  .launcher img { width: 24px; height: 24px; filter: drop-shadow(0 0 4px var(--glow)); }
+  .launcher { user-select: none; -webkit-user-select: none; }
+  .launcher img { pointer-events: none; -webkit-user-drag: none; width: 24px; height: 24px; filter: drop-shadow(0 0 4px var(--glow)); }
 
   /* panel */
   .panel {
@@ -110,6 +111,10 @@ const CMC_CSS = `
     scrollbar-width: thin; scrollbar-color: var(--btn-bd) transparent;
   }
   .panel.open { display: block; }
+  .panel { cursor: grab; user-select: none; -webkit-user-select: none; }
+  .panel input { user-select: text; -webkit-user-select: text; }
+  .panel.dragging, .launcher.dragging { cursor: grabbing; }
+  .launcher { touch-action: none; }
 
   .head { display: flex; justify-content: space-between; align-items: center; }
   .title { font: 700 13px var(--mono); letter-spacing: var(--tls); text-transform: var(--ttt);
@@ -231,6 +236,7 @@ const CMC_CSS = `
     box-shadow: 0 0 20px color-mix(in srgb, var(--gold) 30%, transparent); }
 
   /* look tab */
+  .gh { font: 700 11px var(--mono); letter-spacing: 1.5px; text-transform: uppercase; color: var(--mut); margin: 12px 0 6px; }
   .themes { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin: 8px 0 12px; }
   .tile { display: flex; align-items: center; gap: 8px; padding: 8px; border-radius: var(--r2); border: 2px solid var(--line);
     background: var(--card); cursor: pointer; text-align: left; font-weight: 700; font-size: 12px; }
@@ -259,7 +265,7 @@ cmcShadow.appendChild(cmcRoot);
 
 cmcRoot.innerHTML = `
   <button class="launcher" id="cmc-launcher" type="button" title="Chess Move Coach">
-    <img src="${CMC_PIECES.wN}" alt="">
+    <img src="${CMC_PIECES.wN}" alt="" draggable="false">
     <span id="cmc-launcher-text">COACH</span>
   </button>
 
@@ -327,6 +333,7 @@ function setPanelOpen(value) {
   }
 
   applyPanelState();
+  cmcApplyPos();
 }
 
 function setTab(name) {
@@ -341,6 +348,10 @@ function setTab(name) {
 }
 
 launcher.addEventListener("click", function () {
+  if (Date.now() - cmcDragEnd < 300) {
+    return; // that was a drag, not a click
+  }
+
   setPanelOpen(!panelOpen);
 });
 
@@ -739,37 +750,109 @@ function scoreAction(act, el) {
 const CMC_FONT_SANS = '"Trebuchet MS", "Segoe UI", system-ui, sans-serif';
 const CMC_FONT_LICHESS = '"Noto Sans", "Segoe UI", system-ui, sans-serif';
 
+const CMC_FONT_VINYL = 'Georgia, "Palatino Linotype", "Times New Roman", serif';
+
+const CMC_GROUPS = [
+  ["space", "🌌 Space"],
+  ["music", "🎧 Music"],
+  ["chill", "🌿 Chill"],
+  ["classic", "♟ Classic"]
+];
+
 const CMC_THEMES = {
-  arcade: {
-    name: "Arcade (retro)",
-    v: { ink: "#f1ecff", bg1: "#1d1446", bg2: "#0f0b26", accent: "#ff3d8b", onAccent: "#ffffff",
-      accent2: "#22d3c5", onAccent2: "#06221f", gold: "#ffd166", onGold: "#2a1d00", lt: "#f3e5c0", dk: "#2f9e92",
-      hl: "rgba(255,61,139,.42)", star: "rgba(255,255,255,.55)", gp: "40%", radius: "18px",
+  nebula: {
+    name: "Nebula", group: "space",
+    v: { ink: "#efeaff", bg1: "#1a1040", bg2: "#0a0620", accent: "#ff6ec7", onAccent: "#1a0630",
+      accent2: "#5ee7ff", onAccent2: "#04202a", gold: "#ffe28a", onGold: "#2a1d00", lt: "#d9ccff", dk: "#6a4fc4",
+      hl: "rgba(255,110,199,.45)", star: "rgba(255,255,255,.75)", gp: "45%", radius: "16px",
+      font: CMC_FONT_SANS, tls: "2px", ttt: "uppercase" }
+  },
+  tokyo: {
+    name: "Tokyo Night", group: "space",
+    v: { ink: "#c0caf5", bg1: "#24283b", bg2: "#1a1b26", accent: "#7aa2f7", onAccent: "#16161e",
+      accent2: "#bb9af7", onAccent2: "#16161e", gold: "#e0af68", onGold: "#16161e", lt: "#c0caf5", dk: "#565f89",
+      hl: "rgba(122,162,247,.5)", star: "rgba(192,202,245,.35)", gp: "26%", radius: "14px",
+      font: CMC_FONT_SANS, tls: "2px", ttt: "uppercase" }
+  },
+  aurora: {
+    name: "Aurora (Nord)", group: "space",
+    v: { ink: "#eceff4", bg1: "#2e3440", bg2: "#232831", accent: "#88c0d0", onAccent: "#232831",
+      accent2: "#a3be8c", onAccent2: "#232831", gold: "#ebcb8b", onGold: "#232831", lt: "#d8dee9", dk: "#5e81ac",
+      hl: "rgba(163,190,140,.5)", star: "rgba(255,255,255,.3)", gp: "20%", radius: "14px",
+      font: CMC_FONT_SANS, tls: "2px", ttt: "uppercase" }
+  },
+  mars: {
+    name: "Mars", group: "space",
+    v: { ink: "#fbe9e1", bg1: "#3a1a14", bg2: "#1f0e0a", accent: "#ff6b3d", onAccent: "#1f0e0a",
+      accent2: "#ffc857", onAccent2: "#2a1a00", gold: "#ffc857", onGold: "#2a1a00", lt: "#f1d3b3", dk: "#b5532f",
+      hl: "rgba(255,200,87,.5)", star: "rgba(255,200,150,.4)", gp: "28%", radius: "14px",
       font: CMC_FONT_SANS, tls: "2px", ttt: "uppercase" }
   },
   midnight: {
-    name: "Midnight Blue",
+    name: "Midnight Blue", group: "space",
     v: { ink: "#e6edf5", bg1: "#1f2a38", bg2: "#131a24", accent: "#5aa9ff", onAccent: "#04121f",
       accent2: "#7ee0c3", onAccent2: "#06201a", gold: "#ffd479", onGold: "#2a1d00", lt: "#dee3e6", dk: "#8ca2ad",
       hl: "rgba(90,169,255,.45)", star: "rgba(255,255,255,.28)", gp: "22%", radius: "14px",
       font: CMC_FONT_SANS, tls: "2px", ttt: "uppercase" }
   },
-  lichess: {
-    name: "Lichess Dark",
-    v: { ink: "#d6d6d6", bg1: "#2b2926", bg2: "#211f1d", accent: "#629924", onAccent: "#ffffff",
-      accent2: "#3692e7", onAccent2: "#ffffff", gold: "#e2c25b", onGold: "#1f1900", lt: "#f0d9b5", dk: "#b58863",
-      hl: "rgba(155,199,0,.41)", star: "transparent", gp: "0%", radius: "10px",
-      font: CMC_FONT_LICHESS, tls: "0px", ttt: "none" }
+  synthwave: {
+    name: "Synthwave '84", group: "music",
+    v: { ink: "#f4eeff", bg1: "#262335", bg2: "#171321", accent: "#ff7edb", onAccent: "#241b2f",
+      accent2: "#36f9f6", onAccent2: "#0d1b1b", gold: "#fede5d", onGold: "#241b2f", lt: "#f3d9ff", dk: "#8b5cc9",
+      hl: "rgba(54,249,246,.42)", star: "rgba(255,255,255,.45)", gp: "50%", radius: "14px",
+      font: CMC_FONT_SANS, tls: "2px", ttt: "uppercase" }
+  },
+  lofi: {
+    name: "Lo-fi Chill", group: "music",
+    v: { ink: "#cdd6f4", bg1: "#1e1e2e", bg2: "#11111b", accent: "#cba6f7", onAccent: "#1e1e2e",
+      accent2: "#94e2d5", onAccent2: "#11111b", gold: "#f9e2af", onGold: "#11111b", lt: "#f5e0dc", dk: "#7f849c",
+      hl: "rgba(203,166,247,.5)", star: "rgba(205,214,244,.25)", gp: "18%", radius: "16px",
+      font: CMC_FONT_SANS, tls: "1px", ttt: "uppercase" }
+  },
+  vinyl: {
+    name: "Vinyl", group: "music",
+    v: { ink: "#f4e8d0", bg1: "#241912", bg2: "#120c08", accent: "#ff9f1c", onAccent: "#1c1004",
+      accent2: "#e9d8b4", onAccent2: "#1c1410", gold: "#ffd166", onGold: "#2a1d00", lt: "#ecd9b8", dk: "#8a5a3b",
+      hl: "rgba(255,159,28,.5)", star: "transparent", gp: "16%", radius: "12px",
+      font: CMC_FONT_VINYL, tls: "2px", ttt: "uppercase" }
+  },
+  arcade: {
+    name: "Arcade (retro)", group: "music",
+    v: { ink: "#f1ecff", bg1: "#1d1446", bg2: "#0f0b26", accent: "#ff3d8b", onAccent: "#ffffff",
+      accent2: "#22d3c5", onAccent2: "#06221f", gold: "#ffd166", onGold: "#2a1d00", lt: "#f3e5c0", dk: "#2f9e92",
+      hl: "rgba(255,61,139,.42)", star: "rgba(255,255,255,.55)", gp: "40%", radius: "18px",
+      font: CMC_FONT_SANS, tls: "2px", ttt: "uppercase" }
+  },
+  kush: {
+    name: "Kush", group: "chill",
+    v: { ink: "#eaf6dc", bg1: "#16261a", bg2: "#0d1810", accent: "#7ed957", onAccent: "#0b1a0a",
+      accent2: "#d4af37", onAccent2: "#1a1400", gold: "#d4af37", onGold: "#1a1400", lt: "#e9f5d0", dk: "#5a8f3d",
+      hl: "rgba(212,175,55,.5)", star: "rgba(190,255,150,.35)", gp: "30%", radius: "16px",
+      font: CMC_FONT_SANS, tls: "2px", ttt: "uppercase" }
+  },
+  haze: {
+    name: "Purple Haze", group: "chill",
+    v: { ink: "#f3eaff", bg1: "#2a1448", bg2: "#170a2b", accent: "#a259ff", onAccent: "#ffffff",
+      accent2: "#b6ff3b", onAccent2: "#14210a", gold: "#ffe66d", onGold: "#2a1d00", lt: "#e8d9ff", dk: "#7a4fc0",
+      hl: "rgba(182,255,59,.42)", star: "rgba(255,255,255,.4)", gp: "38%", radius: "16px",
+      font: CMC_FONT_SANS, tls: "2px", ttt: "uppercase" }
   },
   forest: {
-    name: "Forest",
+    name: "Forest", group: "chill",
     v: { ink: "#e6eede", bg1: "#243222", bg2: "#19231a", accent: "#8fbf4a", onAccent: "#10200a",
       accent2: "#e0b25c", onAccent2: "#231800", gold: "#e0b25c", onGold: "#231800", lt: "#ffffdd", dk: "#86a666",
       hl: "rgba(255,214,10,.45)", star: "transparent", gp: "0%", radius: "12px",
       font: CMC_FONT_SANS, tls: "1px", ttt: "uppercase" }
   },
+  lichess: {
+    name: "Lichess Dark", group: "classic",
+    v: { ink: "#d6d6d6", bg1: "#2b2926", bg2: "#211f1d", accent: "#629924", onAccent: "#ffffff",
+      accent2: "#3692e7", onAccent2: "#ffffff", gold: "#e2c25b", onGold: "#1f1900", lt: "#f0d9b5", dk: "#b58863",
+      hl: "rgba(155,199,0,.41)", star: "transparent", gp: "0%", radius: "10px",
+      font: CMC_FONT_LICHESS, tls: "0px", ttt: "none" }
+  },
   paper: {
-    name: "Paper (light)",
+    name: "Paper (light)", group: "classic",
     v: { ink: "#2b2b2b", bg1: "#fbf7ef", bg2: "#eee6d6", accent: "#d9541e", onAccent: "#ffffff",
       accent2: "#2f7f78", onAccent2: "#ffffff", gold: "#ffd166", onGold: "#2a1d00", lt: "#f0d9b5", dk: "#b58863",
       hl: "rgba(255,200,0,.5)", star: "transparent", gp: "0%", radius: "10px",
@@ -828,6 +911,8 @@ function cmcApplyLook() {
   });
 
   cmcRoot.style.setProperty("--bs", look.bs + "px");
+
+  if (typeof cmcApplyPos === "function" && typeof cmcPos !== "undefined") cmcApplyPos();
 }
 
 function cmcSaveLook() {
@@ -841,17 +926,27 @@ function renderLookTab() {
     return;
   }
 
-  let tiles = "";
-  Object.keys(CMC_THEMES).concat(["custom"]).forEach(function (id) {
+  function tileHtml(id) {
     const v = id === "custom" ? cmcCustomVars(look.custom || CMC_THEMES.arcade.v) : CMC_THEMES[id].v;
     const name = id === "custom" ? "Custom (edit)" : CMC_THEMES[id].name;
 
-    tiles +=
+    return (
       '<button type="button" class="tile' + (look.theme === id ? " on" : "") + '" data-act="theme" data-theme="' + id + '">' +
       '<span class="sw"><i style="background:' + v.lt + '"></i><i style="background:' + v.dk + '"></i>' +
       '<i style="background:' + v.accent + '"></i><i style="background:' + v.accent2 + '"></i></span>' +
-      "<span>" + cmcEsc(name) + "</span></button>";
+      "<span>" + cmcEsc(name) + "</span></button>"
+    );
+  }
+
+  let tiles = "";
+  CMC_GROUPS.forEach(function (g) {
+    tiles += '<div class="gh">' + g[1] + '</div><div class="themes">';
+    Object.keys(CMC_THEMES).forEach(function (id) {
+      if (CMC_THEMES[id].group === g[0]) tiles += tileHtml(id);
+    });
+    tiles += "</div>";
   });
+  tiles += '<div class="gh">🎨 Yours</div><div class="themes">' + tileHtml("custom") + "</div>";
 
   // little preview strip so you can see the board colours while editing
   const pv = [["wK", "l"], ["bQ", "d"], ["wN", "l"], ["bP", "d"], ["wR", "l"], ["bB", "d"], ["wP", "l"], ["bK", "d"],
@@ -877,8 +972,7 @@ function renderLookTab() {
     : look.radius;
 
   box.innerHTML =
-    '<div class="sub">Theme</div>' +
-    '<div class="themes">' + tiles + "</div>" +
+    tiles +
     '<div class="prev">' + preview + "</div>" +
     custom +
     '<div class="field"><label><span>Board size</span><span id="cmc-bs-val">' + look.bs + 'px</span></label>' +
@@ -889,7 +983,9 @@ function renderLookTab() {
     '<div class="field"><label><span>Roundness</span><span id="cmc-rad-val">' + radiusNow + 'px</span></label>' +
     '<input type="range" id="cmc-rad" min="2" max="26" step="1" value="' + radiusNow + '"></div>' +
     '<label class="chk"><input type="checkbox" id="cmc-glow"' + (look.glow ? " checked" : "") + '> Glow &amp; stars</label>' +
-    '<button type="button" class="btn wide" data-act="look-reset">Reset look</button>';
+    '<div class="btns two"><button type="button" class="btn" data-act="look-pos">Reset position</button>' +
+    '<button type="button" class="btn" data-act="look-reset">Reset look</button></div>' +
+    '<div class="sub" style="text-align:center;margin-top:6px;">Tip: drag the panel or the button to move it</div>';
 
   cmcById("cmc-bs").addEventListener("input", function (e) {
     look.bs = Number(e.target.value);
@@ -921,6 +1017,13 @@ function renderLookTab() {
 }
 
 function lookAction(act, el) {
+  if (act === "look-pos") {
+    cmcPos = JSON.parse(JSON.stringify(CMC_POS_DEFAULT));
+    cmcSave("pos", cmcPos);
+    cmcApplyPos();
+    return;
+  }
+
   if (act === "theme") {
     const id = el.getAttribute("data-theme");
 
@@ -942,6 +1045,90 @@ function lookAction(act, el) {
   cmcSaveLook();
   renderLookTab();
 }
+
+
+// ---------- position + drag to move ----------
+
+const CMC_POS_DEFAULT = { launcher: { right: 6, top: 6 }, panel: { right: 6, top: 48 } };
+let cmcPos = cmcLoad("pos", null) || JSON.parse(JSON.stringify(CMC_POS_DEFAULT));
+let cmcDragEnd = 0;
+
+function cmcClamp(el, p) {
+  const w = el.offsetWidth || 40;
+  const vw = document.documentElement.clientWidth || window.innerWidth;
+
+  p.right = Math.max(0, Math.min(p.right, vw - w));
+  p.top = Math.max(0, Math.min(p.top, window.innerHeight - 44));
+  return p;
+}
+
+function cmcApplyPos() {
+  const l = cmcClamp(launcher, cmcPos.launcher);
+  launcher.style.right = l.right + "px";
+  launcher.style.top = l.top + "px";
+
+  if (panelOpen) {
+    const p = cmcClamp(coach, cmcPos.panel);
+    coach.style.right = p.right + "px";
+    coach.style.top = p.top + "px";
+    coach.style.maxHeight = Math.max(200, window.innerHeight - p.top - 10) + "px";
+  }
+}
+
+function cmcMakeDraggable(el, key, skipSelector) {
+  let drag = null;
+
+  el.addEventListener("pointerdown", function (e) {
+    if (e.button !== 0) return;
+    if (skipSelector && e.target.closest && e.target.closest(skipSelector)) return;
+
+    if (el === coach && coach.scrollHeight > coach.clientHeight &&
+        e.clientX > coach.getBoundingClientRect().left + coach.clientWidth) {
+      return; // grabbed the scrollbar
+    }
+
+    drag = { x: e.clientX, y: e.clientY, right: cmcPos[key].right, top: cmcPos[key].top, moved: false, id: e.pointerId };
+    try { el.setPointerCapture(e.pointerId); } catch (err) {} // keep getting move events even on a fast flick
+  });
+
+  el.addEventListener("pointermove", function (e) {
+    if (!drag) return;
+
+    const dx = e.clientX - drag.x;
+    const dy = e.clientY - drag.y;
+
+    if (!drag.moved) {
+      if (Math.abs(dx) + Math.abs(dy) < 5) return;
+      drag.moved = true;
+      el.classList.add("dragging");
+      try { el.setPointerCapture(drag.id); } catch (err) {}
+    }
+
+    cmcPos[key].right = drag.right - dx;
+    cmcPos[key].top = drag.top + dy;
+    cmcApplyPos();
+  });
+
+  function end() {
+    if (!drag) return;
+
+    const moved = drag.moved;
+    drag = null;
+    el.classList.remove("dragging");
+
+    if (moved) {
+      cmcDragEnd = Date.now();
+      cmcSave("pos", cmcPos);
+    }
+  }
+
+  el.addEventListener("pointerup", end);
+  el.addEventListener("pointercancel", end);
+}
+
+cmcMakeDraggable(launcher, "launcher", null);
+cmcMakeDraggable(coach, "panel", "button, input, select, textarea, label, a, [data-act]");
+window.addEventListener("resize", cmcApplyPos);
 
 
 // ---------- one click handler for everything with data-act ----------
@@ -1003,6 +1190,7 @@ coach.addEventListener("click", function (event) {
 
 function cmcInit() {
   cmcApplyLook();
+  cmcApplyPos();
   renderMoveDisplays();
   updateMatchLine();
 
@@ -1011,6 +1199,7 @@ function cmcInit() {
   if (currentTab === "look") renderLookTab();
 
   applyPanelState();
+  cmcApplyPos();
 }
 
 
