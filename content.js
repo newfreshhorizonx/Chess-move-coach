@@ -447,6 +447,9 @@ let opKind = cmcLoad("opKind", "open"); // "open" = openings, "gambit" = gambits
 let opIdx = null;
 let opPly = 0;
 let opDeck = [];
+let opTimer = null;
+let opLimit = 14; // the reel pauses here; "More" continues to the end
+const OP_REEL_MS = 1000;
 const OP_START_PLY = 10; // the preview starts after move 5
 
 function opList() {
@@ -456,6 +459,43 @@ function opList() {
 }
 
 // random order without repeats: "Another" walks through a shuffled deck
+function opStop() {
+  if (opTimer) {
+    clearInterval(opTimer);
+    opTimer = null;
+  }
+  const b = cmcById("cmc-replay");
+  if (b) b.textContent = opReelLabel();
+}
+
+function opReelLabel() {
+  const o = opList()[opIdx];
+  if (opTimer) return "⏸ Pause";
+  if (o && opPly >= opLimit && opLimit < o.sans.length) return "＋ More";
+  return "▶ Replay";
+}
+
+function opReelStart(fromStart) {
+  const o = opList()[opIdx];
+  opStop();
+  if (!o) return;
+  if (fromStart) {
+    opPly = 0;
+    opLimit = Math.min(14, o.sans.length);
+  }
+  drawOpening();
+  opTimer = setInterval(function () {
+    const cur = opList()[opIdx];
+    if (!cur || !cmcById("cmc-opboard")) { opStop(); return; }
+    if (opPly >= opLimit) { opStop(); return; }
+    opPly++;
+    drawOpening();
+    if (opPly >= opLimit) opStop();
+  }, OP_REEL_MS);
+  const b = cmcById("cmc-replay");
+  if (b) b.textContent = opReelLabel();
+}
+
 function opNext(listLength, current) {
   if (opDeck.length === 0) {
     for (let i = 0; i < listLength; i++) {
@@ -574,7 +614,9 @@ function renderOpeningTab() {
   }
 
   const o = list[opIdx];
-  opPly = Math.min(OP_START_PLY, o.sans.length); // start at move 5
+  opStop();
+  opLimit = Math.min(14, o.sans.length);
+  opPly = 0;
 
   box.innerHTML =
     '<div class="row">' +
@@ -594,14 +636,16 @@ function renderOpeningTab() {
     '<button type="button" class="nav" data-act="op-last" title="Last move">⏭</button></div>' +
     '<div id="cmc-opmoves"' + (opMovesOpen ? "" : ' class="hidden"') + "></div>" +
     '<div class="botrow"><button class="btn small" type="button" id="cmc-movesbtn" data-act="op-moves">' + (opMovesOpen ? "▴ Moves" : "▾ Moves") + "</button>" +
+    '<button class="btn small" type="button" id="cmc-replay" data-act="op-reel">▶ Replay</button>' +
     '<button class="btn primary" type="button" data-act="op-other">' + (opKind === "gambit" ? "🎲 Another gambit" : "🎲 Another opening") + "</button></div>";
 
   cmcById("cmc-opslider").addEventListener("input", function (e) {
+    opStop();
     opPly = Number(e.target.value);
     drawOpening();
   });
 
-  drawOpening();
+  opReelStart(true); // plays like a reel: move 1, 2, 3 ...
 }
 
 
@@ -618,17 +662,25 @@ function matchStats(m) {
   let s2 = 0;
   let draws = 0;
   let playing = 1;
+  let k1 = 0; // current win streaks
+  let k2 = 0;
+  let bonus1 = 0;
+  let bonus2 = 0;
 
   m.log.forEach(function (r) {
-    if (r === 1) { s1++; playing = 1; }
-    else if (r === 2) { s2++; playing = 2; }
-    else { draws++; }
+    if (r === 1) {
+      s1++; playing = 1; k1++; k2 = 0;
+      if (m.streak && k1 === 3) { s1++; bonus1++; k1 = 0; }
+    } else if (r === 2) {
+      s2++; playing = 2; k2++; k1 = 0;
+      if (m.streak && k2 === 3) { s2++; bonus2++; k2 = 0; }
+    } else { draws++; k1 = 0; k2 = 0; }
   });
 
   const target = Math.ceil(m.bestOf / 2);
   const winner = s1 >= target ? 1 : s2 >= target ? 2 : 0;
 
-  return { s1: s1, s2: s2, draws: draws, playing: playing, target: target, winner: winner };
+  return { k1: k1, k2: k2, bonus1: bonus1, bonus2: bonus2, s1: s1, s2: s2, draws: draws, playing: playing, target: target, winner: winner };
 }
 
 function updateMatchLine() {
@@ -716,6 +768,9 @@ function renderScoreTab() {
       playerFieldHtml(1, setupIcons.i1, setupIcons.i2, "Player 456", last.p1) +
       playerFieldHtml(2, setupIcons.i2, setupIcons.i1, "Player 067", last.p2) +
       '<div class="field"><label style="color:var(--mut)">Match length</label><select id="cmc-bestof">' + options + "</select></div>" +
+      '<div class="field"><label style="color:var(--mut)">Streak bonus</label><select id="cmc-streak">' +
+      '<option value="0"' + (last.streak ? "" : " selected") + ">Off</option>" +
+      '<option value="1"' + (last.streak ? " selected" : "") + ">🔥 3 wins in a row = 4 points</option></select></div>" +
       '<button class="btn primary wide" type="button" data-act="sc-start">Start match</button>';
     return;
   }
@@ -725,14 +780,14 @@ function renderScoreTab() {
   const done = !!st.winner;
 
   let html =
-    '<div class="sub bestof">Best of ' + match.bestOf + " · first to " + st.target + "</div>" +
+    '<div class="sub bestof">Best of ' + match.bestOf + " · first to " + st.target + (match.streak ? " · 🔥 3 in a row = +1" : "") + "</div>" +
     '<div class="score">' +
     '<div class="pl a' + (st.playing === 1 && !done ? " playing" : "") + '">' +
     '<div class="sym">' + cmcEsc(match.i1) + '</div><div class="nm">' + cmcEsc(match.p1) + '</div>' +
-    '<div class="pt">' + st.s1 + '</div><div class="tag">' + (st.playing === 1 && !done ? "▶ PLAYING" : "") + "</div></div>" +
+    '<div class="pt">' + st.s1 + '</div><div class="tag">' + (st.playing === 1 && !done ? "▶ PLAYING" : "") + (match.streak && st.k1 ? " 🔥" + st.k1 + "/3" : "") + "</div></div>" +
     '<div class="pl b' + (st.playing === 2 && !done ? " playing" : "") + '">' +
     '<div class="sym">' + cmcEsc(match.i2) + '</div><div class="nm">' + cmcEsc(match.p2) + '</div>' +
-    '<div class="pt">' + st.s2 + '</div><div class="tag">' + (st.playing === 2 && !done ? "▶ PLAYING" : "") + "</div></div>" +
+    '<div class="pt">' + st.s2 + '</div><div class="tag">' + (st.playing === 2 && !done ? "▶ PLAYING" : "") + (match.streak && st.k2 ? " 🔥" + st.k2 + "/3" : "") + "</div></div>" +
     "</div>";
 
   if (done) {
@@ -768,6 +823,7 @@ function scoreAction(act, el) {
     keep.p1 = p1 ? p1.value : keep.p1;
     keep.p2 = p2 ? p2.value : keep.p2;
     keep.bestOf = Number(cmcById("cmc-bestof").value) || 5;
+    keep.streak = cmcById("cmc-streak").value === "1";
     keep.i1 = setupIcons.i1;
     keep.i2 = setupIcons.i2;
 
@@ -788,9 +844,10 @@ function scoreAction(act, el) {
     const p2 = cmcById("cmc-p2").value.trim() || "Player 067";
     const bestOf = Number(cmcById("cmc-bestof").value) || 5;
     const icons = setupIcons || { i1: "○", i2: "△" };
+    const streak = cmcById("cmc-streak").value === "1";
 
-    cmcSave("names", { p1: p1, p2: p2, bestOf: bestOf, i1: icons.i1, i2: icons.i2 });
-    match = { p1: p1, p2: p2, i1: icons.i1, i2: icons.i2, bestOf: bestOf, log: [] };
+    cmcSave("names", { p1: p1, p2: p2, bestOf: bestOf, streak: streak, i1: icons.i1, i2: icons.i2 });
+    match = { p1: p1, p2: p2, i1: icons.i1, i2: icons.i2, bestOf: bestOf, streak: streak, log: [] };
   } else if (match && act === "sc-p1" && !matchStats(match).winner) {
     match.log.push(1);
   } else if (match && act === "sc-p2" && !matchStats(match).winner) {
@@ -813,7 +870,7 @@ function scoreAction(act, el) {
 
     resetArmed = false;
     clearTimeout(resetTimer);
-    setupDraft = { p1: match.p1, p2: match.p2, bestOf: match.bestOf, i1: match.i1, i2: match.i2 };
+    setupDraft = { p1: match.p1, p2: match.p2, bestOf: match.bestOf, streak: !!match.streak, i1: match.i1, i2: match.i2 };
     cmcSave("names", setupDraft);
     setupIcons = { i1: match.i1, i2: match.i2 };
     pickOpen = { 1: true, 2: true };
@@ -1299,6 +1356,21 @@ coach.addEventListener("click", function (event) {
     return;
   }
 
+  if (act === "op-reel") {
+    if (opTimer) {
+      opStop();
+    } else {
+      const cur = opList()[opIdx];
+      if (cur && opPly >= opLimit && opLimit < cur.sans.length) {
+        opLimit = cur.sans.length; // "More": keep going to the full depth
+        opReelStart(false);
+      } else {
+        opReelStart(true);
+      }
+    }
+    return;
+  }
+
   if (act === "op-white" || act === "op-black") {
     const wanted = act === "op-white" ? "w" : "b";
     if (opSide !== wanted) {
@@ -1327,6 +1399,10 @@ coach.addEventListener("click", function (event) {
 
   if (!o) {
     return;
+  }
+
+  if (act !== "op-moves" && act.indexOf("op-") === 0) {
+    opStop();
   }
 
   if (act === "op-moves") {
