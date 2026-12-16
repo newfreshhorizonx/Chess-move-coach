@@ -194,10 +194,14 @@ const CMC_CSS = `
   .ctrl .nav:active { transform: translateY(2px); box-shadow: none; }
   .ctrl input[type=range] { flex: 1; min-width: 0; accent-color: var(--accent); }
 
-  #cmc-opmoves { display: flex; flex-wrap: wrap; gap: 3px 6px; margin: 8px 0 10px; font: 12px var(--mono); }
-  #cmc-opmoves span { padding: 1px 5px; border-radius: 5px; color: var(--ink); }
-  #cmc-opmoves .fut { color: var(--mut); opacity: .55; }
+  #cmc-opmoves { display: flex; flex-wrap: wrap; gap: 1px 3px; margin: 2px 0 10px; font: 10px/1.5 var(--mono); }
+  #cmc-opmoves.hidden { display: none; }
+  #cmc-opmoves span { padding: 0 3px; border-radius: 4px; color: var(--mut); }
+  #cmc-opmoves .fut { color: var(--mut); opacity: .4; }
   #cmc-opmoves .cur { background: var(--gold); color: var(--onGold); font-weight: 800; opacity: 1; }
+  .botrow { display: flex; gap: 8px; margin-top: 10px; }
+  .botrow .btn { flex: 1; }
+  .botrow .btn.small { flex: 0 0 auto; padding: 8px 10px; font-size: 12px; }
   .idea { font-size: 13px; line-height: 1.45; color: var(--ink); padding: 10px 12px; margin-bottom: 12px;
     border-radius: var(--r2); background: var(--card); border: 1px solid var(--line); }
 
@@ -414,6 +418,7 @@ if (toggleBtn) {
 
 // ---------- opening tab ----------
 
+let opMovesOpen = cmcLoad("movesOpen", true);
 let opSide = null;
 let opIdx = null;
 let opPly = 0;
@@ -540,9 +545,9 @@ function renderOpeningTab() {
     '<input type="range" id="cmc-opslider" min="0" max="' + o.sans.length + '" value="' + opPly + '">' +
     '<button type="button" class="nav" data-act="op-next" title="Forward one move">▶</button>' +
     '<button type="button" class="nav" data-act="op-last" title="Last move">⏭</button></div>' +
-    '<div id="cmc-opmoves"></div>' +
-    '<div class="idea">' + cmcEsc(o.idea) + "</div>" +
-    '<button class="btn primary wide" type="button" data-act="op-other">🎲 Another opening</button>';
+    '<div id="cmc-opmoves"' + (opMovesOpen ? "" : ' class="hidden"') + "></div>" +
+    '<div class="botrow"><button class="btn small" type="button" id="cmc-movesbtn" data-act="op-moves">' + (opMovesOpen ? "▴ Moves" : "▾ Moves") + "</button>" +
+    '<button class="btn primary" type="button" data-act="op-other">🎲 Another opening</button></div>';
 
   cmcById("cmc-opslider").addEventListener("input", function (e) {
     opPly = Number(e.target.value);
@@ -1169,7 +1174,12 @@ coach.addEventListener("click", function (event) {
     return;
   }
 
-  if (act === "op-other") {
+  if (act === "op-moves") {
+    opMovesOpen = !opMovesOpen;
+    cmcSave("movesOpen", opMovesOpen);
+    cmcById("cmc-opmoves").classList.toggle("hidden", !opMovesOpen);
+    el.textContent = opMovesOpen ? "▴ Moves" : "▾ Moves";
+  } else if (act === "op-other") {
     opIdx = (opIdx + 1) % list.length;
     renderOpeningTab();
   } else if (act === "op-first") {
