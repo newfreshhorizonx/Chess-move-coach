@@ -111,6 +111,13 @@ const CMC_CSS = `
     scrollbar-width: thin; scrollbar-color: var(--btn-bd) transparent;
   }
   .panel.open { display: block; }
+  .head-btns { display: flex; gap: 4px; }
+  #cmc-flash { display: none; margin-top: 8px; padding: 6px 10px; border-radius: var(--r2); background: var(--card);
+    border: 1px solid var(--line); font-size: 12px; text-align: center; }
+  .root.pip .launcher { display: none; }
+  .root.pip .panel { position: static !important; display: block; width: 100%; max-width: none; max-height: none !important;
+    height: 100vh; border-radius: 0; border: none; box-shadow: none; cursor: default; }
+  .root.pip .frame { width: 100%; max-width: 640px; }
   .panel { cursor: grab; user-select: none; -webkit-user-select: none; }
   .panel input { user-select: text; -webkit-user-select: text; }
   .panel.dragging, .launcher.dragging { cursor: grabbing; }
@@ -276,8 +283,12 @@ cmcRoot.innerHTML = `
   <div class="panel" id="cmc-panel">
     <div class="head">
       <div class="title">Chess <b>Move</b> Coach</div>
-      <button class="icon-btn" id="cmc-close" type="button" title="Close">✕</button>
+      <div class="head-btns">
+        <button class="icon-btn" id="cmc-pop" type="button" title="Pop out into a floating window">⧉</button>
+        <button class="icon-btn" id="cmc-close" type="button" title="Close">✕</button>
+      </div>
     </div>
+    <div id="cmc-flash"></div>
 
     <div id="cmc-match-line"></div>
 
@@ -360,6 +371,11 @@ launcher.addEventListener("click", function () {
 });
 
 cmcById("cmc-close").addEventListener("click", function () {
+  if (cmcPip) {
+    cmcPip.close();
+    return;
+  }
+
   setPanelOpen(false);
 });
 
@@ -1068,6 +1084,7 @@ function cmcClamp(el, p) {
 }
 
 function cmcApplyPos() {
+  if (cmcPip) return;
   const l = cmcClamp(launcher, cmcPos.launcher);
   launcher.style.right = l.right + "px";
   launcher.style.top = l.top + "px";
@@ -1084,7 +1101,7 @@ function cmcMakeDraggable(el, key, skipSelector) {
   let drag = null;
 
   el.addEventListener("pointerdown", function (e) {
-    if (e.button !== 0) return;
+    if (e.button !== 0 || cmcPip) return;
     if (skipSelector && e.target.closest && e.target.closest(skipSelector)) return;
 
     if (el === coach && coach.scrollHeight > coach.clientHeight &&
@@ -1134,6 +1151,72 @@ function cmcMakeDraggable(el, key, skipSelector) {
 cmcMakeDraggable(launcher, "launcher", null);
 cmcMakeDraggable(coach, "panel", "button, input, select, textarea, label, a, [data-act]");
 window.addEventListener("resize", cmcApplyPos);
+
+
+// ---------- pop out into a floating window (Chrome's Picture-in-Picture for documents) ----------
+
+let cmcPip = null;
+let cmcFlashTimer = null;
+
+function cmcFlash(message) {
+  const box = cmcById("cmc-flash");
+  if (!box) return;
+
+  box.textContent = message;
+  box.style.display = "block";
+  clearTimeout(cmcFlashTimer);
+  cmcFlashTimer = setTimeout(function () {
+    box.style.display = "none";
+  }, 4000);
+}
+
+function cmcDock() {
+  if (!cmcPip) return;
+
+  cmcPip = null;
+  cmcRoot.classList.remove("pip");
+  document.body.appendChild(cmcHost);
+  cmcById("cmc-pop").title = "Pop out into a floating window";
+  applyPanelState();
+  cmcApplyPos();
+}
+
+async function cmcTogglePip() {
+  if (cmcPip) {
+    cmcPip.close();
+    return;
+  }
+
+  if (!window.documentPictureInPicture) {
+    cmcFlash("Pop-out isn't supported by this browser.");
+    return;
+  }
+
+  try {
+    if (!panelOpen) setPanelOpen(true);
+
+    const w = Math.round(coach.offsetWidth) || 420;
+    const h = Math.min(Math.round(coach.offsetHeight) || 760, 900);
+    const pip = await window.documentPictureInPicture.requestWindow({ width: w, height: h });
+
+    cmcPip = pip;
+    pip.document.documentElement.style.background = "#111";
+    pip.document.body.style.margin = "0";
+    pip.document.body.style.background = "#111";
+
+    cmcRoot.classList.add("pip");
+    pip.document.body.appendChild(cmcHost);
+    cmcById("cmc-pop").title = "Dock back into the page";
+    pip.addEventListener("pagehide", cmcDock);
+  } catch (err) {
+    cmcPip = null;
+    cmcRoot.classList.remove("pip");
+    cmcFlash("Couldn't open the pop-out window.");
+    console.log("Chess Move Coach: pop-out failed", err);
+  }
+}
+
+cmcById("cmc-pop").addEventListener("click", cmcTogglePip);
 
 
 // ---------- one click handler for everything with data-act ----------
