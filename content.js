@@ -224,6 +224,13 @@ const CMC_CSS = `
   .picker { display: flex; gap: 6px; flex-wrap: wrap; }
   .picker button { width: 38px; height: 38px; border-radius: var(--r2); border: 2px solid var(--btn-bd); background: var(--input-bg);
     cursor: pointer; font-size: 19px; line-height: 1; padding: 0; }
+  .prow { display: flex; gap: 8px; align-items: center; }
+  .prow input[type=text] { flex: 1; min-width: 0; }
+  .symbtn { width: 44px; height: 44px; flex: none; border-radius: var(--r2); border: 2px solid var(--btn-bd);
+    background: var(--btn-bg); cursor: pointer; font-size: 22px; line-height: 1; padding: 0; box-shadow: 0 3px 0 var(--btn-sh); }
+  .field.p1 .symbtn { border-color: var(--accent); }
+  .field.p2 .symbtn { border-color: var(--accent2); }
+  .symbtn:hover { background: var(--btn-hv); }
   .picker button:hover { border-color: var(--ink); }
   .picker button.on { border-color: var(--gold); background: var(--btn-bg); box-shadow: 0 0 10px var(--glow); }
 
@@ -625,14 +632,35 @@ function updateMatchLine() {
   text.textContent = match.i1 + " " + st.s1 + "–" + st.s2 + " " + match.i2;
 }
 
-function pickerHtml(group, selected) {
+let pickOpen = { 1: true, 2: true };
+let setupDraft = null; // what you typed in the setup form (kept in memory so a redraw never loses it)
+
+function pickerHtml(group, selected, taken) {
+  if (!pickOpen[group]) {
+    return (
+      '<button type="button" class="symbtn" data-act="pick-open-' + group + '" title="Change symbol">' + selected + "</button>"
+    );
+  }
+
   let html = '<div class="picker">';
   CMC_ICONS.forEach(function (icon) {
+    if (icon === taken) return; // the other player already has this one
     html +=
       '<button type="button" data-act="pick-' + group + '" data-icon="' + icon + '" class="' +
       (icon === selected ? "on" : "") + '">' + icon + "</button>";
   });
   return html + "</div>";
+}
+
+function playerFieldHtml(group, icon, taken, placeholder, value) {
+  const input =
+    '<input type="text" id="cmc-p' + group + '" maxlength="16" placeholder="' + placeholder + '" value="' + cmcEsc(value) + '">';
+
+  if (pickOpen[group]) {
+    return '<div class="field p' + group + '">' + pickerHtml(group, icon, taken) + input + "</div>";
+  }
+
+  return '<div class="field p' + group + '"><div class="prow">' + pickerHtml(group, icon, taken) + input + "</div></div>";
 }
 
 function renderScoreTab() {
@@ -645,10 +673,14 @@ function renderScoreTab() {
   updateMatchLine();
 
   if (!match) {
-    const last = cmcLoad("names", { p1: "", p2: "", bestOf: 5, i1: "○", i2: "△" });
+    const last = setupDraft || cmcLoad("names", { p1: "", p2: "", bestOf: 5, i1: "○", i2: "△" });
 
     if (!setupIcons) {
       setupIcons = { i1: last.i1 || "○", i2: last.i2 || "△" };
+    }
+
+    if (setupIcons.i1 === setupIcons.i2) {
+      setupIcons.i2 = CMC_ICONS.filter(function (x) { return x !== setupIcons.i1; })[0];
     }
 
     let options = "";
@@ -657,10 +689,8 @@ function renderScoreTab() {
     });
 
     box.innerHTML =
-      '<div class="field p1"><label>Player 1</label>' + pickerHtml("1", setupIcons.i1) +
-      '<input type="text" id="cmc-p1" maxlength="16" placeholder="Player 456" value="' + cmcEsc(last.p1) + '"></div>' +
-      '<div class="field p2"><label>Player 2</label>' + pickerHtml("2", setupIcons.i2) +
-      '<input type="text" id="cmc-p2" maxlength="16" placeholder="Player 067" value="' + cmcEsc(last.p2) + '"></div>' +
+      playerFieldHtml(1, setupIcons.i1, setupIcons.i2, "Player 456", last.p1) +
+      playerFieldHtml(2, setupIcons.i2, setupIcons.i1, "Player 067", last.p2) +
       '<div class="field"><label style="color:var(--mut)">Match length</label><select id="cmc-bestof">' + options + "</select></div>" +
       '<button class="btn primary wide" type="button" data-act="sc-start">Start match</button>';
     return;
@@ -704,11 +734,11 @@ function renderScoreTab() {
 }
 
 function scoreAction(act, el) {
-  if (act === "pick-1" || act === "pick-2") {
+  if (act === "pick-1" || act === "pick-2" || act === "pick-open-1" || act === "pick-open-2") {
     if (!setupIcons) setupIcons = { i1: "○", i2: "△" };
     const p1 = cmcById("cmc-p1");
     const p2 = cmcById("cmc-p2");
-    const keep = cmcLoad("names", { p1: "", p2: "", bestOf: 5 });
+    const keep = Object.assign({ p1: "", p2: "", bestOf: 5 }, setupDraft || cmcLoad("names", {}));
 
     // keep what the user typed while re-drawing
     keep.p1 = p1 ? p1.value : keep.p1;
@@ -717,10 +747,13 @@ function scoreAction(act, el) {
     keep.i1 = setupIcons.i1;
     keep.i2 = setupIcons.i2;
 
-    if (act === "pick-1") keep.i1 = el.getAttribute("data-icon");
-    else keep.i2 = el.getAttribute("data-icon");
+    if (act === "pick-1") { keep.i1 = el.getAttribute("data-icon"); pickOpen[1] = false; }
+    else if (act === "pick-2") { keep.i2 = el.getAttribute("data-icon"); pickOpen[2] = false; }
+    else if (act === "pick-open-1") pickOpen[1] = true;
+    else pickOpen[2] = true;
 
     setupIcons = { i1: keep.i1, i2: keep.i2 };
+    setupDraft = keep;
     cmcSave("names", keep);
     renderScoreTab();
     return;
@@ -756,8 +789,10 @@ function scoreAction(act, el) {
 
     resetArmed = false;
     clearTimeout(resetTimer);
-    cmcSave("names", { p1: match.p1, p2: match.p2, bestOf: match.bestOf, i1: match.i1, i2: match.i2 });
+    setupDraft = { p1: match.p1, p2: match.p2, bestOf: match.bestOf, i1: match.i1, i2: match.i2 };
+    cmcSave("names", setupDraft);
     setupIcons = { i1: match.i1, i2: match.i2 };
+    pickOpen = { 1: true, 2: true };
     match = null;
   }
 
