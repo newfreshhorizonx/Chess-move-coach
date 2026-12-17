@@ -177,6 +177,14 @@ const CMC_CSS = `
   .seg button { border: none; background: transparent; color: var(--mut); padding: 4px 12px; border-radius: calc(var(--r2) * .75);
     cursor: pointer; font-weight: 700; }
   .seg button.on { background: var(--accent2); color: var(--onAccent2); }
+  .book { margin-top: 10px; padding: 10px; border-radius: var(--r2); background: color-mix(in srgb, var(--ink) 7%, transparent); border: 1px solid color-mix(in srgb, var(--accent) 35%, transparent); }
+  .book .bt { font: 700 12px var(--font); color: var(--ink); margin-bottom: 6px; }
+  .book .bm { font: 700 12px var(--font); color: var(--gold); margin: 6px 0 3px; }
+  .book .bq { font: 12px var(--font); color: var(--mut); }
+  .book button.bo { display: inline-block; margin: 2px 4px 2px 0; padding: 4px 9px; border-radius: 999px; border: 1px solid color-mix(in srgb, var(--accent2) 55%, transparent);
+    background: color-mix(in srgb, var(--accent2) 16%, transparent); color: var(--ink); font: 600 12px var(--font); cursor: pointer; }
+  .book button.bo:hover { background: color-mix(in srgb, var(--accent2) 32%, transparent); }
+  .book button.bo.g { border-color: color-mix(in srgb, var(--gold) 60%, transparent); }
   .opname { font: 800 19px var(--font); margin: 12px 0 10px; color: var(--ink); text-shadow: 0 0 14px var(--glow); }
 
   .frame { width: var(--bs); max-width: 100%; margin: 0 auto; padding: 6px; border-radius: var(--r2);
@@ -313,6 +321,7 @@ cmcRoot.innerHTML = `
       </div>
       <div id="coach-status">Checking game...</div>
       <div id="coach-fen"></div>
+      <div id="cmc-book"></div>
       <div class="moves-card">
         <div id="coach-your-move"></div>
         <div id="coach-opponent-move"></div>
@@ -1361,6 +1370,19 @@ coach.addEventListener("click", function (event) {
     return;
   }
 
+  if (act === "live-open") {
+    const target = CMC_OPENINGS[Number(el.getAttribute("data-i"))];
+    if (target) {
+      opSide = target.side;
+      opKind = target.kind;
+      cmcSave("opKind", opKind);
+      opDeck = [];
+      opIdx = opList().indexOf(target);
+      setTab("opening");
+    }
+    return;
+  }
+
   if (act === "op-speed") {
     opSpeed = Number(el.getAttribute("data-ms")) || 400;
     cmcSave("opSpeed", opSpeed);
@@ -1856,6 +1878,71 @@ function runAnalysis(fen, wasWhiteToMove, position, requestId, moveNumber) {
 }
 
 
+// ---------- live opening book: reacts to the real game ----------
+
+function cmcBookClear() {
+  const box = cmcById("cmc-book");
+  if (box && box.innerHTML) box.innerHTML = "";
+}
+
+function cmcBookMoves(sans, upTo) {
+  let out = "";
+  for (let i = 0; i < upTo; i++) {
+    out += (i % 2 === 0 ? (i / 2 + 1) + "." : (i === 0 ? "1..." : "")) + sans[i] + " ";
+  }
+  return out.trim();
+}
+
+function cmcLiveBook(boardFEN, sideToMoveIsWhite) {
+  const box = cmcById("cmc-book");
+  if (!box) return;
+
+  const mine = getPlayerColor() === "black" ? "b" : "w";
+  const myTurn = sideToMoveIsWhite === (mine === "w");
+  const sideName = mine === "w" ? "White" : "Black";
+
+  if (!myTurn) {
+    box.innerHTML = '<div class="book"><div class="bq">📖 You are ' + sideName + " · waiting for the opponent…</div></div>";
+    return;
+  }
+
+  const groups = {};
+  const order = [];
+  let after = "";
+
+  CMC_OPENINGS.forEach(function (o, i) {
+    if (o.side !== mine) return;
+    for (let k = 0; k < o.sans.length; k++) {
+      if (o.steps[k].f === boardFEN && (k % 2 === 0) === (mine === "w")) {
+        if (!groups[o.sans[k]]) { groups[o.sans[k]] = []; order.push(o.sans[k]); }
+        groups[o.sans[k]].push({ i: i, o: o });
+        if (!after) after = cmcBookMoves(o.sans, k);
+        break;
+      }
+    }
+  });
+
+  const atStart = boardFEN === "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR";
+  let html = '<div class="book"><div class="bt">📖 You are ' + sideName + (after ? " · after " + cmcEsc(after) : atStart ? " · your first move" : " · out of book") + "</div>";
+
+  if (!order.length) {
+    html += '<div class="bq">Out of my book here — use the coach moves above.</div></div>';
+    box.innerHTML = html;
+    return;
+  }
+
+  order.forEach(function (mv) {
+    html += '<div class="bm">' + cmcEsc(mv) + "</div>";
+    groups[mv].slice(0, 4).forEach(function (g) {
+      html += '<button type="button" class="bo' + (g.o.kind === "gambit" ? " g" : "") + '" data-act="live-open" data-i="' + g.i + '">' +
+        (g.o.kind === "gambit" ? "♟ " : "") + cmcEsc(g.o.name) + "</button>";
+    });
+  });
+
+  html += '<div class="bq" style="margin-top:6px">Tap one to watch it as a reel.</div></div>';
+  box.innerHTML = html;
+}
+
 function updateBoard() {
   const status = cmcById("coach-status");
   const fenDisplay = cmcById("coach-fen");
@@ -1867,12 +1954,14 @@ function updateBoard() {
   if (!isGamePage()) {
     status.textContent = "Waiting for a game...";
     fenDisplay.textContent = "";
+    cmcBookClear();
     return;
   }
 
   if (isGameFinished()) {
     status.textContent = "Game finished";
     fenDisplay.textContent = "";
+    cmcBookClear();
     return;
   }
 
@@ -1946,6 +2035,8 @@ function confirmAndAnalyze(snapshotAtScheduleTime) {
   }
 
   updateTurnHighlighting();
+
+  cmcLiveBook(boardFEN, sideToMoveIsWhite);
 
   console.log("Position changed:", position);
   console.log("Full FEN:", fullFEN);
